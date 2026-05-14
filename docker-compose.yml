@@ -1,21 +1,133 @@
+# Docker Compose for 61eac925-6a81-4eb5-ab8d-460733e55421 Microservices
+version: '3.8'
+
 services:
-  mysql:
-    image: mysql:9.6
+
+  # --- Service Discovery ---
+  eureka-server:
+    image: steeltoeoss/eureka-server:latest
+    container_name: eureka-server
     ports:
-      - "3306:3306"
+      - '8761:8761'
+    networks:
+      - microservices-net
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:8761/actuator/health']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --- API Gateway ---
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    ports:
+      - '8080:8080'
     environment:
-      - MYSQL_ROOT_PASSWORD=
-      - MYSQL_ALLOW_EMPTY_PASSWORD=true
-      - MYSQL_USER=petclinic
-      - MYSQL_PASSWORD=petclinic
-      - MYSQL_DATABASE=petclinic
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - microservices-net
+
+  # --- owner-service ---
+  owner-service:
+    build: ./owner-service
+    container_name: owner-service
+    ports:
+      - '8081:8081'
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://owner-service-db:5432/owner_service_db
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=postgres
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      owner-service-db:
+        condition: service_healthy
+    networks:
+      - microservices-net
+
+  owner-service-db:
+    image: postgres:16-alpine
+    container_name: owner-service-db
+    environment:
+      POSTGRES_DB: owner_service_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - '9081:5432'
     volumes:
-      - "./conf.d:/etc/mysql/conf.d:ro"
-  postgres:
-    image: postgres:18.3
+      - owner-service-data:/var/lib/postgresql/data
+    networks:
+      - microservices-net
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # --- vet-service ---
+  vet-service:
+    build: ./vet-service
+    container_name: vet-service
     ports:
-      - "5432:5432"
+      - '8082:8082'
     environment:
-      - POSTGRES_PASSWORD=petclinic
-      - POSTGRES_USER=petclinic
-      - POSTGRES_DB=petclinic
+      - SPRING_PROFILES_ACTIVE=docker
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://vet-service-db:5432/vet_service_db
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=postgres
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      vet-service-db:
+        condition: service_healthy
+    networks:
+      - microservices-net
+
+  vet-service-db:
+    image: postgres:16-alpine
+    container_name: vet-service-db
+    environment:
+      POSTGRES_DB: vet_service_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - '9082:5432'
+    volumes:
+      - vet-service-data:/var/lib/postgresql/data
+    networks:
+      - microservices-net
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # --- system-service ---
+  system-service:
+    build: ./system-service
+    container_name: system-service
+    ports:
+      - '8083:8083'
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - microservices-net
+
+networks:
+  microservices-net:
+    driver: bridge
+
+volumes:
+  owner-service-data:
+  vet-service-data:

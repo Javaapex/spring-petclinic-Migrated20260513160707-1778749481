@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          enabled: true
+          lower-case-service-id: true
+      routes:
+        - id: owner-service
+          uri: lb://owner-service
+          predicates:
+            - Path=/api/owner/**
+          filters:
+            - StripPrefix=0
+        - id: vet-service
+          uri: lb://vet-service
+          predicates:
+            - Path=/api/vet/**
+          filters:
+            - StripPrefix=0
+        - id: system-service
+          uri: lb://system-service
+          predicates:
+            - Path=/api/system/**
+          filters:
+            - StripPrefix=0
+
+server:
+  port: 8080
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
